@@ -1,14 +1,12 @@
-#include <algorithm>
 #include <stdio.h>
 #include <cmath>
-#include <iostream>
 #include <vector>
 #include <SDL3/SDL.h>
 
 #define HEIGHT 900
 #define WIDTH 1600
-#define GRID_START 4
-#define GRID_STEP 10
+#define GRID_STEP 20
+#define GRID_START (GRID_STEP / 2)
 #define GRID_SCALE 1e-16
 
 #define WHITE 0xffffffff
@@ -23,13 +21,14 @@
 #define e 1.6e-19
 
 static bool is_running;
+std::vector<float> field(2 * WIDTH / GRID_STEP * HEIGHT / GRID_STEP);
 
 static inline void set_color(SDL_Renderer *renderer, uint32_t color) {
     SDL_SetRenderDrawColor(renderer, (color >> 24) & 0xff,
                            (color >> 16) & 0xff, (color >> 8) & 0xff, color & 0xff);
 }
 
-static void render_rect(SDL_Renderer *renderer, float x, float y,
+static inline void render_rect(SDL_Renderer *renderer, float x, float y,
                         float w, float h)
 {
     SDL_FRect rect = {
@@ -38,8 +37,28 @@ static void render_rect(SDL_Renderer *renderer, float x, float y,
         .w = w,
         .h = h,
     };
-    // std::cout << i << ' ' << j << std::endl;
     SDL_RenderFillRect(renderer, &rect);
+}
+
+static void calculate_field(const std::vector<double> &charges, const std::vector<int8_t> &polarity) {
+    for (int i = 0; i < HEIGHT / GRID_STEP; i++) {
+        for (int j = 0; j < WIDTH / GRID_STEP; j++) {
+            float E_x = 0.0, E_y = 0.0;
+            for(size_t c = 0; c < polarity.size(); c++) {
+                // Calculate magnitude of electric field
+                float dy = (i - charges[2 * c + 1]) * GRID_SCALE;
+                float dx = (j - charges[2 * c]) * GRID_SCALE;
+                float d = std::sqrt(std::pow(dx, 2) + std::pow(dy, 2));
+                float E_mag = k * e * e / (d * d);
+
+                // Calculate direction of electric field
+                E_x += E_mag * (dx / d) * polarity[c];
+                E_y += E_mag * (dy / d) * polarity[c];
+            }
+            field[2 * (i * WIDTH / GRID_STEP + j)] = E_x;
+            field[2 * (i * WIDTH / GRID_STEP + j) + 1] = E_y;
+        }
+    }
 }
 
 static void render_grid(SDL_Renderer *renderer) {
@@ -65,6 +84,45 @@ static void render_circle(SDL_Renderer *renderer, float x, float y, uint32_t col
     }
 }
 
+static void render_field(SDL_Renderer *renderer) {
+    set_color(renderer, WHITE);
+    for (int i = 0; i < HEIGHT / GRID_STEP; i++) {
+        for (int j = 0; j < WIDTH / GRID_STEP; j++) {
+            // render_circle(renderer, (float)j, (float)i, RED);
+            // render_rect(renderer, j, i, 1, 1);
+            // std::cout << i << ' ' << j << std::endl;
+            float E_x = field[2 * (i * WIDTH / GRID_STEP + j)];
+            float E_y = field[2 * (i * WIDTH / GRID_STEP + j) + 1];
+            // std::cout << E_x << ' ' << E_y << std::endl;
+            float E_mag = std::sqrt(
+                std::pow(E_x, 2) + std::pow(E_y, 2)
+            );
+            if (E_mag == 0) {
+                continue;
+            }
+            float x = GRID_START + j * GRID_STEP;
+            float y = GRID_START + i * GRID_STEP;
+            // std::cout << E_x / E_mag << ' ' << E_y / E_mag << std::endl;
+            SDL_RenderLine(renderer,
+                           x, y,
+                           x + E_x / E_mag * GRID_STEP,
+                           y + E_y / E_mag * GRID_STEP);
+        }
+    }
+}
+
+void render(SDL_Renderer *renderer, const std::vector<double> &charges,
+            const std::vector<int8_t> &polarity)
+{
+    render_grid(renderer);
+    for (size_t c = 0; c < polarity.size(); c++) {
+        render_circle(renderer, charges[2 * c] * GRID_STEP,
+                      charges[2 * c + 1] * GRID_STEP,
+                      polarity[c] == 1 ? BLUE : RED);
+    }
+    render_field(renderer);
+}
+
 int main() {
     is_running = true;
 
@@ -76,7 +134,7 @@ int main() {
     SDL_Event event;
 
     std::vector<double> charges;
-    std::vector<bool> polarity;
+    std::vector<int8_t> polarity;
 
     while(is_running) {
         while(SDL_PollEvent(&event)) {
@@ -88,13 +146,14 @@ int main() {
             }
 
             if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
-                charges.emplace_back(event.button.x);
-                charges.emplace_back(event.button.y);
-                
+                charges.emplace_back(event.button.x / GRID_STEP);
+                charges.emplace_back(event.button.y / GRID_STEP);
                 if (event.button.button == SDL_BUTTON_LEFT) {
-                    polarity.emplace_back(true);
+                    // Positive charge
+                    polarity.emplace_back(1);
                 } else if (event.button.button == SDL_BUTTON_RIGHT) {
-                    polarity.emplace_back(false);
+                    // Positive charge
+                    polarity.emplace_back(-1);
                 }
             }
         }
@@ -102,7 +161,8 @@ int main() {
         set_color(renderer, BLACK);
         SDL_RenderClear(renderer);
 
-        render_grid(renderer);
+        calculate_field(charges, polarity);
+        render(renderer, charges, polarity);
 
         SDL_RenderPresent(renderer);
     }
