@@ -8,11 +8,11 @@
 
 #define HEIGHT 900
 #define WIDTH 1600
-#define GRID_STEP 50
+#define GRID_STEP 20
 #define GRID_START (GRID_STEP / 2)
 #define GRID_SCALE 1e-16
 
-#define WHITE 0xffffffff
+#define WHITE 0xffffff69
 #define BLACK 0xff       // Will be zero extended
 #define RED   0xff0000ff
 #define BLUE  0xffff
@@ -72,7 +72,6 @@ static float calculate_field(const std::vector<double> &charges, const std::vect
 }
 
 static void render_grid(SDL_Renderer *renderer) {
-    set_color(renderer, WHITE);
     for(int i = GRID_START; i < HEIGHT; i += GRID_STEP) {
         for(int j = GRID_START; j < WIDTH; j += GRID_STEP) {
             render_rect(renderer, j, i, 3, 3);
@@ -98,12 +97,12 @@ static void render_circle(SDL_Renderer *renderer, float x, float y, uint32_t col
 
 static void render_field(SDL_Renderer *renderer, float mx) {
     uint8_t opacity = 0xff;
-    uint8_t green = 0x00;
     for (int i = 0; i < HEIGHT / GRID_STEP; i++) {
+        float E_mag;
         for (int j = 0; j < WIDTH / GRID_STEP; j++) {
             float E_x = field[2 * (i * WIDTH / GRID_STEP + j)];
             float E_y = field[2 * (i * WIDTH / GRID_STEP + j) + 1];
-            float E_mag = std::sqrt(
+            E_mag = std::sqrt(
                 std::pow(E_x, 2) + std::pow(E_y, 2)
             );
             if (E_mag == 0) {
@@ -112,7 +111,10 @@ static void render_field(SDL_Renderer *renderer, float mx) {
             float x = GRID_START + j * GRID_STEP;
             float y = GRID_START + i * GRID_STEP;
 
-            set_color(renderer, WHITE);
+            unsigned long red = 0xff * std::pow(E_mag / mx, 0.15);
+            unsigned long blue = 0xff * (1 - std::pow(E_mag / mx, 0.15));
+            unsigned long color = (red << 24) | (blue << 8) | opacity;
+            set_color(renderer, color);
             SDL_RenderLine(renderer,
                            x, y,
                            x + E_x / E_mag * GRID_STEP,
@@ -124,13 +126,19 @@ static void render_field(SDL_Renderer *renderer, float mx) {
 void render(SDL_Renderer *renderer, const std::vector<double> &charges,
             const std::vector<int8_t> &polarity, float mx)
 {
-    render_grid(renderer);
+    if (polarity.size() == 0) {
+        set_color(renderer, WHITE);
+        render_grid(renderer);
+        return;
+    }
+
     for (size_t c = 0; c < polarity.size(); c++) {
         render_circle(renderer, charges[2 * c] * GRID_STEP,
                       charges[2 * c + 1] * GRID_STEP,
                       polarity[c] == 1 ? BLUE : RED);
     }
     render_field(renderer, mx);
+    render_grid(renderer);
 }
 
 int main() {
